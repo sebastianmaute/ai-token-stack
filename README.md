@@ -12,19 +12,6 @@ Token optimization stack for **Claude Code**: one tool per token source, so no t
 
 Nothing in the stack needs Rust or the MSVC compiler, so it installs completely on locked-down corporate machines.
 
-### Removed from the stack
-
-Each of these did a job one of the tools above already does. Running two tools on the same job adds per-session overhead (more MCP tool definitions, more hooks on every call) without adding savings, and their hooks can conflict.
-
-| Removed | Overlapped with | Note |
-|---------|-----------------|------|
-| RTK, tokf | Context-Mode | shell-output compression; both also needed MSVC |
-| LeanCTX | SigMap, Context-Mode | file-read caching plus shell/read hooks; needed MSVC |
-| codebase-memory-mcp | SigMap | code graph; needed a C/C++ compiler |
-| Repomix (MCP) + caveman-shrink | SigMap | whole-repo packing; caveman-shrink only proxied the Repomix MCP |
-
-Re-running the installer unwires them (hooks and MCP entries) if an earlier version installed them; the binaries stay on disk. Repomix is still used by the CI pipeline optimizer, see below.
-
 ---
 
 ## Why This Matters
