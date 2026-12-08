@@ -97,6 +97,16 @@ function Test-PluginEnabled([string]$Name) {
     return [bool]@($s.enabledPlugins.PSObject.Properties | Where-Object { $_.Name -like "$Name@*" -and $_.Value -eq $true }).Count
 }
 
+# 22 is the oldest Node.js LTS line still supported; Context-Mode needs 22.5.
+# Installer and verifier define the same minimum (tests-installer checks they match).
+$MIN_NODE = [version]'22.5'
+
+# "v22.5.0" -> [version]22.5; $null if the text isn't a Node version.
+function Get-NodeVersion([string]$Text) {
+    if ("$Text".Trim() -match '^v?(\d+)\.(\d+)') { return [version]"$($Matches[1]).$($Matches[2])" }
+    return $null
+}
+
 # Node parses package.json strictly; PS 7's ConvertFrom-Json also accepts
 # comments and trailing commas, so on PS 7 check with System.Text.Json too.
 function Test-StrictJson([string]$Text) {
@@ -257,8 +267,18 @@ Write-Host ""
 # CHECK 3 -- Context-Mode
 # ============================================================================
 Write-Host "  Context-Mode" -ForegroundColor Cyan
-$ctxNodeVer = try { "$(node --version)".Trim() } catch { "(node not found)" }
-$ctxNodeOk  = ($ctxNodeVer -match '^v?(\d+)\.(\d+)') -and ([version]"$($Matches[1]).$($Matches[2])" -ge [version]'22.5')
+# Checked on every path: the plugin's MCP server and hooks need Node too.
+$ctxNodeText = try { "$(node --version 2>$null)".Trim() } catch { "" }
+$ctxNodeVer  = Get-NodeVersion $ctxNodeText
+if ($null -eq $ctxNodeVer) {
+    Show-Result "  node" "FAIL" "Node.js not found on PATH -- the stack needs $MIN_NODE+" `
+        "Install a current Node.js LTS, then re-run: .\install-token-stack-claude.ps1 -SkipClone"
+} elseif ($ctxNodeVer -lt $MIN_NODE) {
+    Show-Result "  node" "FAIL" "Node.js $ctxNodeText is too old -- the stack needs $MIN_NODE+" `
+        "Install a current Node.js LTS, then re-run: .\install-token-stack-claude.ps1 -SkipClone"
+} else {
+    Show-Result "  node" "PASS" "Node.js $ctxNodeText"
+}
 
 $ctxPlugin = (-not $ClaudeDesktop) -and (Test-PluginEnabled "context-mode")
 if ($ctxPlugin) {
@@ -267,9 +287,6 @@ if ($ctxPlugin) {
         Show-Result "  MCP" "FAIL" "context-mode is ALSO a user-scope MCP server: its tools load twice" `
             "Run: claude mcp remove --scope user context-mode  (or re-run the installer)"
     }
-} elseif (-not $ctxNodeOk) {
-    Show-Result "  node" "FAIL" "Node.js $ctxNodeVer is too old -- the stack needs 22.5+" `
-        "Install a current Node.js LTS, then re-run: .\install-token-stack-claude.ps1 -SkipClone"
 } elseif ($mcpNames -contains "context-mode") {
     Show-Result "  MCP" "PASS" "context-mode registered as MCP server"
     if (-not $ClaudeDesktop) {
