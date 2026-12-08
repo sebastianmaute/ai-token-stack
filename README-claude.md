@@ -59,10 +59,6 @@ The script is **idempotent** — re-running is safe. Steps that already complete
 [10] Install ast-grep                  npm @ast-grep/cli (prebuilt; commands sg, ast-grep)
 ```
 
-### Why only four tools
-
-Earlier versions also installed RTK, tokf, LeanCTX, codebase-memory-mcp, Repomix (as an MCP server) and caveman-shrink. Each one duplicated a job another tool already does: RTK, tokf and LeanCTX's shell hook compete with Context-Mode for shell output, and LeanCTX, codebase-memory-mcp and Repomix compete with SigMap for code navigation. Two tools on one job add MCP tool definitions and hook calls to every session without adding savings. Step 5 removes their wiring; the binaries stay installed until you remove them (see [Uninstalling](#uninstalling)).
-
 ---
 
 ## Verifying the Installation
@@ -140,11 +136,6 @@ claude mcp remove context-mode
 
 # ast-grep
 npm uninstall -g @ast-grep/cli
-
-# Binaries of tools dropped from the stack (if an earlier version installed them)
-cargo uninstall rtk lean-ctx tokf
-npm uninstall -g repomix caveman-shrink
-# codebase-memory-mcp: delete %LOCALAPPDATA%\Programs\codebase-memory-mcp
 
 # Restore config from the backups the installer made on its first run
 Copy-Item "$env:USERPROFILE\.claude\settings.json.pre-tokenstack-backup" `
