@@ -147,7 +147,7 @@ Install these before running the setup script:
 
 - **Windows 10 1803+ or Windows 11**
 - **[Git for Windows](https://git-scm.com/download/win)** — to clone the Caveman repo
-- **[Node.js >= 18](https://nodejs.org)** — for Caveman and ast-grep; **22.5+** for Context-Mode
+- **[Node.js >= 22.5](https://nodejs.org)** — an LTS release, for every tool in the stack
 - **Internet access** — for npm and the SigMap binary download
 
 ---

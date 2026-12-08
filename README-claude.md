@@ -10,7 +10,7 @@ Setup guide for **Claude Code** (CLI and desktop app), and **Claude Desktop** vi
 
 - **Windows 10 1803+ or Windows 11**
 - **[Git for Windows](https://git-scm.com/download/win)**
-- **[Node.js >= 18](https://nodejs.org)** (22.5+ for Context-Mode; on older Node it is skipped)
+- **[Node.js >= 22.5](https://nodejs.org)** (an LTS release; Node 18 and 20 are end-of-life)
 - **Internet access** (npm registry, GitHub)
 
 No Rust, no VS Build Tools: every tool is Node.js-based or a prebuilt binary.
@@ -42,7 +42,7 @@ The script is **idempotent** — re-running is safe. Steps that already complete
 
 ```
 [1]  Locate Git                        abort with clear message if missing
-[2]  Check Node.js >= 18               abort if missing or too old
+[2]  Check Node.js >= 22.5             abort if missing or too old
 [3]  PowerShell execution policy       RemoteSigned for CurrentUser if Restricted
 [4]  Back up config                    settings.json + ~/.claude.json (or Desktop config)
                                        -> *.pre-tokenstack-backup, first run only
@@ -55,7 +55,7 @@ The script is **idempotent** — re-running is safe. Steps that already complete
                                        fallback if Node can't spawn
 [8]  Install SigMap                    prebuilt binary to ~/.local/bin, registered as MCP
 [9]  Install Context-Mode              Claude Code plugin (MCP + hooks); Desktop or failed
-                                       plugin install: npm MCP server only; skipped on Node < 22.5
+                                       plugin install: npm MCP server only
 [10] Install ast-grep                  npm @ast-grep/cli (prebuilt; commands sg, ast-grep)
 ```
 
@@ -98,7 +98,7 @@ It prints `[PASS]` / `[SKIP]` / `[FAIL]` per component, with a fix for each fail
   Results: 10 passed  0 skipped  0 failed
 ```
 
-Context-Mode shows `[SKIP]` on Node.js older than 22.5. If it runs only as an MCP server (no plugin), the verifier reports the missing hooks as `[FAIL]`, because shell output is then not sandboxed automatically.
+If Context-Mode runs only as an MCP server (no plugin), the verifier reports the missing hooks as `[FAIL]`, because shell output is then not sandboxed automatically.
 
 ### Manual spot-checks inside Claude Code
 
@@ -169,8 +169,8 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force
 ```
 Then restart Claude Code.
 
-**Context-Mode skipped**
-It needs Node.js 22.5+. Upgrade Node, open a new terminal, and re-run with `-SkipClone`.
+**Installer stops at "Node.js ... is too old" / verifier `node [FAIL]`**
+The stack needs Node.js 22.5 or later (an LTS release). Install it from nodejs.org, open a new terminal, and re-run with `-SkipClone`.
 
 **"Dropped tools" check fails**
 A hook or MCP entry from an older install is still present. Re-run the installer (step 5 removes it), or run the tool's own uninstaller: `rtk init -g --uninstall`, `lean-ctx uninstall`, `tokf hook uninstall --global`, `claude mcp remove <name>`.
