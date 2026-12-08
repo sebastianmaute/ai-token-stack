@@ -23,7 +23,7 @@
 
     Prerequisites (must be installed before running):
       - Git for Windows  https://git-scm.com/download/win
-      - Node.js >= 18    https://nodejs.org  (Context-Mode needs 22.5+)
+      - Node.js >= 22.5  https://nodejs.org  (an LTS release; Context-Mode needs 22.5)
 
 .PARAMETER SkipClone
     Skip cloning the caveman repo (use if you already cloned it next to this script).
@@ -410,7 +410,7 @@ Write-Host ""
 Write-Host "======================================================" -ForegroundColor Magenta
 Write-Host "  $_modeLabel" -ForegroundColor Magenta
 Write-Host "======================================================" -ForegroundColor Magenta
-Write-Host "  Context-Mode    - shell/tool output sandboxing   (MCP + hooks, Node 22.5+)"
+Write-Host "  Context-Mode    - shell/tool output sandboxing   (MCP + hooks)"
 Write-Host "  SigMap          - code navigation, signatures    (MCP, prebuilt binary)"
 Write-Host "  Caveman         - terse responses                (hooks)"
 Write-Host "  ast-grep        - structural code search         (CLI, npm)"
@@ -442,14 +442,17 @@ Write-Step "Checking Node.js"
 if (-not (Test-Command node)) {
     Write-Host ""
     Write-Host "  ERROR: node not found on PATH." -ForegroundColor Red
-    Write-Host "  Install Node.js >= 18: https://nodejs.org" -ForegroundColor Yellow
+    Write-Host "  Install Node.js >= 22.5 (LTS): https://nodejs.org" -ForegroundColor Yellow
     Write-Host "  Then open a new terminal and re-run this script." -ForegroundColor Yellow
     exit 1
 }
-$nodeVer = (node --version).TrimStart("v").Split(".")[0] -as [int]
-if ($nodeVer -lt 18) {
-    Write-Host "  ERROR: Node.js $(node --version) is too old -- Caveman requires >= 18." -ForegroundColor Red
-    Write-Host "  Download a newer version from https://nodejs.org" -ForegroundColor Yellow
+# 22 is the oldest Node.js LTS line still supported; Context-Mode needs 22.5.
+$MIN_NODE    = [version]'22.5'
+$nodeVerText = "$(node --version)".Trim()
+$nodeVer     = if ($nodeVerText -match '^v?(\d+)\.(\d+)') { [version]"$($Matches[1]).$($Matches[2])" } else { $null }
+if ($null -eq $nodeVer -or $nodeVer -lt $MIN_NODE) {
+    Write-Host "  ERROR: Node.js $nodeVerText is too old -- the stack requires >= $MIN_NODE." -ForegroundColor Red
+    Write-Host "  Install a current LTS release from https://nodejs.org, open a new terminal and re-run." -ForegroundColor Yellow
     exit 1
 }
 Write-Ok "Node.js $(node --version)"
@@ -806,18 +809,10 @@ if ($sigmapBin -and (Test-Path $sigmapBin)) {
 }
 
 # ============================================================================
-# STEP 9 -- Install Context-Mode (Claude Code plugin: MCP + hooks; Desktop: MCP only; Node 22.5+)
+# STEP 9 -- Install Context-Mode (Claude Code plugin: MCP + hooks; Desktop: MCP only)
 # ============================================================================
 Write-Step "Installing Context-Mode (tool output sandboxing, 98% reduction)"
-$ctxNodeVer = (node --version).TrimStart("v")
-$ctxMajor   = ($ctxNodeVer.Split("."))[0] -as [int]
-$ctxMinor   = ($ctxNodeVer.Split("."))[1] -as [int]
-$ctxNodeOk  = ($ctxMajor -gt 22) -or ($ctxMajor -eq 22 -and $ctxMinor -ge 5)
-
-if (-not $ctxNodeOk) {
-    Write-Warn "Context-Mode requires Node.js 22.5+ (current: v$ctxNodeVer) -- skipping."
-    Write-Warn "Upgrade Node.js to 22.5 LTS or later, then re-run with -SkipClone."
-} elseif (-not $ClaudeDesktop -and (Test-PluginEnabled "context-mode")) {
+if (-not $ClaudeDesktop -and (Test-PluginEnabled "context-mode")) {
     # The plugin brings the MCP server AND the hooks that sandbox shell output.
     Write-Skip "Context-Mode plugin already enabled (MCP + hooks)"
     Remove-DuplicateCtxMcp
@@ -903,8 +898,6 @@ foreach ($entry in $checks.GetEnumerator()) {
     $result = try { & $entry.Value } catch { $null }
     if ($result) {
         Write-Host ("  {0,-12} {1}" -f "$($entry.Key):", $result) -ForegroundColor Green
-    } elseif ($entry.Key -eq "CtxMode" -and -not $ctxNodeOk) {
-        Write-Host ("  {0,-12} {1}" -f "$($entry.Key):", "SKIPPED -- needs Node.js 22.5+") -ForegroundColor Yellow
     } else {
         $allOk = $false
         Write-Host ("  {0,-12} {1}" -f "$($entry.Key):", "NOT FOUND -- check errors above") -ForegroundColor Red

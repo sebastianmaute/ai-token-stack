@@ -13,7 +13,7 @@
     WHAT TO EXPECT:
       Caveman         -- PASS
       SigMap          -- PASS
-      Context-Mode    -- PASS  (Node.js 22.5+) or SKIP (older Node)
+      Context-Mode    -- PASS  (FAIL if Node.js is older than 22.5)
       ast-grep        -- PASS
       Dropped tools   -- PASS  when RTK, tokf, LeanCTX, codebase-memory-mcp,
                                Repomix MCP and caveman-shrink are no longer wired in
@@ -292,10 +292,8 @@ Write-Host ""
 # CHECK 3 -- Context-Mode
 # ============================================================================
 Write-Host "  Context-Mode" -ForegroundColor Cyan
-$ctxNodeVer = (node --version).TrimStart("v")
-$ctxMajor   = ($ctxNodeVer.Split("."))[0] -as [int]
-$ctxMinor   = ($ctxNodeVer.Split("."))[1] -as [int]
-$ctxNodeOk  = ($ctxMajor -gt 22) -or ($ctxMajor -eq 22 -and $ctxMinor -ge 5)
+$ctxNodeVer = try { "$(node --version)".Trim() } catch { "(node not found)" }
+$ctxNodeOk  = ($ctxNodeVer -match '^v?(\d+)\.(\d+)') -and ([version]"$($Matches[1]).$($Matches[2])" -ge [version]'22.5')
 
 $ctxPlugin = (-not $ClaudeDesktop) -and (Test-PluginEnabled "context-mode")
 if ($ctxPlugin) {
@@ -305,8 +303,8 @@ if ($ctxPlugin) {
             "Run: claude mcp remove --scope user context-mode  (or re-run the installer)"
     }
 } elseif (-not $ctxNodeOk) {
-    Show-Result "  binary" "SKIP" "Node.js v$ctxNodeVer too old -- needs 22.5+" `
-        "Upgrade Node.js to 22.5 LTS, then re-run: .\install-token-stack-claude.ps1 -SkipClone"
+    Show-Result "  node" "FAIL" "Node.js $ctxNodeVer is too old -- the stack needs 22.5+" `
+        "Install a current Node.js LTS, then re-run: .\install-token-stack-claude.ps1 -SkipClone"
 } elseif ($mcpNames -contains "context-mode") {
     Show-Result "  MCP" "PASS" "context-mode registered as MCP server"
     if (-not $ClaudeDesktop) {
