@@ -100,6 +100,16 @@ function Add-ToUserPath([string]$dir) {
     }
 }
 
+# 22 is the oldest Node.js LTS line still supported; Context-Mode needs 22.5.
+# Installer and verifier define the same minimum (tests-installer checks they match).
+$MIN_NODE = [version]'22.5'
+
+# "v22.5.0" -> [version]22.5; $null if the text isn't a Node version.
+function Get-NodeVersion([string]$Text) {
+    if ("$Text".Trim() -match '^v?(\d+)\.(\d+)') { return [version]"$($Matches[1]).$($Matches[2])" }
+    return $null
+}
+
 function Test-Command([string]$name) {
     return [bool](Get-Command $name -ErrorAction SilentlyContinue)
 }
@@ -397,16 +407,14 @@ if (-not (Test-Command node)) {
     Write-Host "  Then open a new terminal and re-run this script." -ForegroundColor Yellow
     exit 1
 }
-# 22 is the oldest Node.js LTS line still supported; Context-Mode needs 22.5.
-$MIN_NODE    = [version]'22.5'
 $nodeVerText = "$(node --version)".Trim()
-$nodeVer     = if ($nodeVerText -match '^v?(\d+)\.(\d+)') { [version]"$($Matches[1]).$($Matches[2])" } else { $null }
+$nodeVer     = Get-NodeVersion $nodeVerText
 if ($null -eq $nodeVer -or $nodeVer -lt $MIN_NODE) {
     Write-Host "  ERROR: Node.js $nodeVerText is too old -- the stack requires >= $MIN_NODE." -ForegroundColor Red
     Write-Host "  Install a current LTS release from https://nodejs.org, open a new terminal and re-run." -ForegroundColor Yellow
     exit 1
 }
-Write-Ok "Node.js $(node --version)"
+Write-Ok "Node.js $nodeVerText"
 $nodePath = (Get-Command node).Source
 
 # ============================================================================

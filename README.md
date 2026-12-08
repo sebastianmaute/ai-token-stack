@@ -108,7 +108,7 @@ Real runs are billed, so nothing runs without `--run`. Tasks are a JSON list of 
 
 ## CI/CD Pipeline Integration
 
-The tools above are designed for **Claude Code** sessions. The pipeline optimizer is separate: it still uses Repomix and RTK when they are present on a CI agent, because there they don't compete with anything. When invoking the Claude API directly from a CI/CD pipeline (Jenkins, GitHub Actions), use the **Pipeline AI Optimizer** — a standalone wrapper that applies the subset of techniques available without Claude Code.
+The tools above are designed for **Claude Code** sessions. The pipeline optimizer is separate: it optionally uses Repomix and RTK when they are present on a CI agent. When invoking the Claude API directly from a CI/CD pipeline (Jenkins, GitHub Actions), use the **Pipeline AI Optimizer** — a standalone wrapper that applies the subset of techniques available without Claude Code.
 
 | Technique | Tool | Saving |
 |---|---|---|

@@ -78,12 +78,13 @@ It prints `[PASS]` / `[SKIP]` / `[FAIL]` per component, with a fix for each fail
     MCP    [PASS] sigmap registered
 
   Context-Mode
+    node   [PASS] Node.js v24.x.x
     plugin [PASS] context-mode enabled as Claude Code plugin (MCP + hooks)
 
   ast-grep
     binary [PASS] ast-grep 0.x.x
 
-  Results: 7 passed  0 skipped  0 failed
+  Results: 8 passed  0 skipped  0 failed
 ```
 
 If Context-Mode runs only as an MCP server (no plugin), the verifier reports the missing hooks as `[FAIL]`, because shell output is then not sandboxed automatically.
