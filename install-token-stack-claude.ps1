@@ -12,11 +12,6 @@
       Caveman       response style          terse replies (hooks)
       ast-grep      structural code search  plain CLI (sg / ast-grep), no MCP
 
-    RTK, tokf, LeanCTX, codebase-memory-mcp, Repomix (MCP) and caveman-shrink
-    are no longer installed: each duplicated one of the tools above. If an
-    earlier run wired them in, this script unwires them (hooks and MCP entries;
-    the binaries stay on disk).
-
     Nothing here needs Rust or the MSVC compiler.
 
     Run once per machine. Re-running is safe -- every step is idempotent.
@@ -58,27 +53,9 @@ $REPOS = [ordered]@{
     "caveman"   = "https://github.com/JuliusBrussee/caveman.git"
 }
 
-# Tools dropped from the stack, and how to unwire each one if an earlier run
-# installed it. MCP server names are removed from the user / Desktop config.
-$DROPPED_MCP_SERVERS = @("repomix", "caveman-shrink", "lean-ctx", "codebase-memory", "codebase-memory-mcp")
 # Context-Mode is installed as a Claude Code plugin: that brings its hooks too.
 $CTX_MODE_MARKETPLACE = "mksglu/context-mode"
 $CTX_MODE_PLUGIN      = "context-mode@context-mode"
-
-# Hook commands that run a dropped tool. Must match $DROPPED_HOOK_PATTERN in the verifier.
-# The tool must be what the hook runs: the first word (optionally a path,
-# optionally quoted), the program after a launcher (cmd /c, npx, env), or the
-# script an interpreter (node, bash, pwsh...) runs: its first non-option
-# argument. Which options take a value differs per interpreter (bash -ex is
-# two switches, pwsh -ex Bypass is -ExecutionPolicy), so each family has its own. A hook that only mentions the name -- as an argument, in an echo,
-# in a -c / -Command body -- doesn't match.
-$DROPPED_HOOK_PATTERN = '^\s*(?:(?:"(?:[^"]*[\\/])?|(?:[^"''\s]*[\\/])?)(?:(?:node(?:\.exe)?"?\s+(?:(?:-(?:r|-require|-import|-loader|-experimental-loader|-title|-env-file)\s+\S+|-(?!(?:c|e|p|-check|-eval|-print|r|-require|-import|-loader|-experimental-loader|-title|-env-file)(?:\s|$))\S+)\s+)*|(?:bash|sh)(?:\.exe)?"?\s+(?:(?:-[a-bd-z]*o\s+\S+|--(?:rcfile|init-file)\s+\S+|-[a-bd-z]*[a-bd-np-z]|--(?!(?:rcfile|init-file)(?:\s|$))[\w-]+)\s+)*|(?:pwsh|powershell)(?:\.exe)?"?\s+(?:(?:-(?:ExecutionPolicy|ep|exec|ex|WorkingDirectory|wd|Version|WindowStyle|w|InputFormat|OutputFormat|ConfigurationName|o)\s+\S+|-(?!(?:c|e|ec|Command|EncodedCommand|ExecutionPolicy|ep|exec|ex|WorkingDirectory|wd|Version|WindowStyle|w|InputFormat|OutputFormat|ConfigurationName|o)(?:\s|$))\S+)\s+)*)|(?:cmd(?:\.exe)?"?(?:\s+/[^ck\s]\S*)*\s+/[ck]|npx(?:\.cmd)?"?(?:\s+-\S+)*|env(?:\s+-\S+|\s+\w+=\S*)*)\s+))?(?:"(?:[^"]*[\\/])?|(?:[^"''\s]*[\\/])?)(rtk|lean-ctx|tokf)((-[\w.-]+)?\.(sh|ps1|js|cmd)|\.exe)?([\s"'']|$)'
-
-$DROPPED_HOOK_UNINSTALLS = [ordered]@{
-    "rtk"      = @("init", "-g", "--uninstall")
-    "lean-ctx" = @("uninstall")
-    "tokf"     = @("hook", "uninstall", "--global")
-}
 
 # ============================================================================
 # PATHS -- all dynamic, no hardcoded usernames
@@ -376,32 +353,6 @@ function Remove-McpServers([string]$ConfigPath, [string[]]$Names) {
     return $removed
 }
 
-# Remove settings.json hook entries that still run a dropped tool (e.g. its
-# binary was deleted, so its own uninstaller can't run). Returns the commands.
-function Remove-DroppedHooks([string]$SettingsPath) {
-    $s = Read-JsonConfig $SettingsPath
-    if ($null -eq $s -or -not ($s['hooks'] -is [System.Collections.IDictionary])) { return @() }
-    $removed = @()
-    foreach ($ev in @($s['hooks'].Keys)) {
-        $kept = @()
-        foreach ($matcher in @($s['hooks'][$ev])) {
-            if (-not ($matcher -is [System.Collections.IDictionary]) -or -not $matcher.Contains('hooks')) { $kept += ,$matcher; continue }
-            $inner = @()
-            foreach ($h in @($matcher['hooks'])) {
-                if (($h -is [System.Collections.IDictionary]) -and $h.Contains('command') -and "$($h['command'])" -match $DROPPED_HOOK_PATTERN) {
-                    $removed += "$($ev): $($h['command'])"
-                } else {
-                    $inner += ,$h
-                }
-            }
-            if ($inner.Count -gt 0) { $matcher['hooks'] = [object[]]$inner; $kept += ,$matcher }
-        }
-        if ($kept.Count -gt 0) { $s['hooks'][$ev] = [object[]]$kept } else { $s['hooks'].Remove($ev) }
-    }
-    if ($removed.Count -gt 0) { Write-JsonConfig $SettingsPath $s }
-    return $removed
-}
-
 # ============================================================================
 # HEADER
 # ============================================================================
@@ -491,45 +442,7 @@ if ($ClaudeDesktop) {
 }
 
 # ============================================================================
-# STEP 5 -- Unwire tools dropped from the stack
-# ============================================================================
-Write-Step "Unwiring tools dropped from the stack (RTK, tokf, LeanCTX, codebase-memory, Repomix MCP)"
-if ($ClaudeDesktop) {
-    Write-Skip "No hooks in Claude Desktop -- only MCP entries are checked"
-} else {
-    foreach ($entry in $DROPPED_HOOK_UNINSTALLS.GetEnumerator()) {
-        $tool = $entry.Key
-        if (-not (Test-Command $tool)) { Write-Skip "$tool not installed"; continue }
-        $toolArgs = $entry.Value
-        Write-Info "Removing $tool hooks: $tool $($toolArgs -join ' ')"
-        try {
-            # Empty stdin: an uninstaller that asks for confirmation gets EOF
-            # instead of waiting forever for an answer.
-            $null | & $tool @toolArgs
-            if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
-            Write-Ok "$tool uninstaller ran (binary left in place)"
-        } catch {
-            Write-Warn "$tool uninstall failed: $_ -- remove its hooks from settings.json by hand"
-        }
-    }
-}
-if (-not $ClaudeDesktop) {
-    # Hooks left behind when a tool's binary is gone, or its uninstaller missed them.
-    $leftHooks = @(Remove-DroppedHooks (Join-Path $CLAUDE_DIR "settings.json"))
-    if ($leftHooks.Count -gt 0) {
-        Write-Ok "Removed $($leftHooks.Count) leftover hook(s) from settings.json"
-        $leftHooks | ForEach-Object { Write-Info "  $_" }
-    }
-}
-$mcpConfig = if ($ClaudeDesktop) { $DESKTOP_CONFIG } else { $USER_CONFIG }
-$removedMcp = @(Remove-McpServers $mcpConfig $DROPPED_MCP_SERVERS)
-if ($removedMcp.Count -gt 0) {
-    Write-Ok "Removed MCP servers: $($removedMcp -join ', ')"
-} else {
-    Write-Skip "No dropped MCP servers registered"
-}
-# ============================================================================
-# STEP 6 -- Clone / update repos
+# STEP 5 -- Clone / update repos
 # ============================================================================
 Write-Step "Cloning repositories"
 if ($SkipClone) {
@@ -566,7 +479,7 @@ if ($missing.Count -gt 0) {
 }
 
 # ============================================================================
-# STEP 7 -- Install Caveman
+# STEP 6 -- Install Caveman
 # ============================================================================
 Write-Step "Installing Caveman"
 
@@ -760,7 +673,7 @@ if ($nodeResult -eq 0) {
 
 
 # ============================================================================
-# STEP 8 -- Install SigMap (prebuilt binary, no MSVC needed)
+# STEP 7 -- Install SigMap (prebuilt binary, no MSVC needed)
 # ============================================================================
 Write-Step "Installing SigMap (smart file selection, 97% reduction)"
 $sigmapDir = Join-Path $env:USERPROFILE ".local\bin"
@@ -809,7 +722,7 @@ if ($sigmapBin -and (Test-Path $sigmapBin)) {
 }
 
 # ============================================================================
-# STEP 9 -- Install Context-Mode (Claude Code plugin: MCP + hooks; Desktop: MCP only)
+# STEP 8 -- Install Context-Mode (Claude Code plugin: MCP + hooks; Desktop: MCP only)
 # ============================================================================
 Write-Step "Installing Context-Mode (tool output sandboxing, 98% reduction)"
 if (-not $ClaudeDesktop -and (Test-PluginEnabled "context-mode")) {
@@ -840,7 +753,7 @@ if (-not $ClaudeDesktop -and (Test-PluginEnabled "context-mode")) {
 }
 
 # ============================================================================
-# STEP 10 -- Install ast-grep (prebuilt binary from npm, no compiler needed)
+# STEP 9 -- Install ast-grep (prebuilt binary from npm, no compiler needed)
 # ============================================================================
 Write-Step "Installing ast-grep (structural code search CLI)"
 if (Test-Command ast-grep) {

@@ -15,8 +15,6 @@
       SigMap          -- PASS
       Context-Mode    -- PASS  (FAIL if Node.js is older than 22.5)
       ast-grep        -- PASS
-      Dropped tools   -- PASS  when RTK, tokf, LeanCTX, codebase-memory-mcp,
-                               Repomix MCP and caveman-shrink are no longer wired in
 
     CLAUDE DESKTOP MODE (-ClaudeDesktop):
       Hook-based checks (Caveman flag, settings.json hooks) are skipped.
@@ -39,15 +37,6 @@ if (Test-Path $LOCAL_BIN) { $env:PATH = "$LOCAL_BIN;$env:PATH" }
 # Add npm global bin so context-mode / ast-grep shims are findable
 $NPM_BIN = (npm prefix -g 2>$null).Trim()
 if ($NPM_BIN -and (Test-Path $NPM_BIN)) { $env:PATH = "$NPM_BIN;$env:PATH" }
-
-# Must match $DROPPED_MCP_SERVERS / $DROPPED_HOOK_UNINSTALLS in the installer.
-$DROPPED_MCP_SERVERS = @("repomix", "caveman-shrink", "lean-ctx", "codebase-memory", "codebase-memory-mcp")
-# The tool must be what the hook runs: the first word (optionally a path,
-# optionally quoted), the program after a launcher (cmd /c, npx, env), or the
-# script an interpreter (node, bash, pwsh...) runs: its first non-option
-# argument. A hook that only mentions the name -- as an argument, in an echo,
-# in a -c / -Command body -- doesn't match.
-$DROPPED_HOOK_PATTERN = '^\s*(?:(?:"(?:[^"]*[\\/])?|(?:[^"''\s]*[\\/])?)(?:(?:node(?:\.exe)?"?\s+(?:(?:-(?:r|-require|-import|-loader|-experimental-loader|-title|-env-file)\s+\S+|-(?!(?:c|e|p|-check|-eval|-print|r|-require|-import|-loader|-experimental-loader|-title|-env-file)(?:\s|$))\S+)\s+)*|(?:bash|sh)(?:\.exe)?"?\s+(?:(?:-[a-bd-z]*o\s+\S+|--(?:rcfile|init-file)\s+\S+|-[a-bd-z]*[a-bd-np-z]|--(?!(?:rcfile|init-file)(?:\s|$))[\w-]+)\s+)*|(?:pwsh|powershell)(?:\.exe)?"?\s+(?:(?:-(?:ExecutionPolicy|ep|exec|ex|WorkingDirectory|wd|Version|WindowStyle|w|InputFormat|OutputFormat|ConfigurationName|o)\s+\S+|-(?!(?:c|e|ec|Command|EncodedCommand|ExecutionPolicy|ep|exec|ex|WorkingDirectory|wd|Version|WindowStyle|w|InputFormat|OutputFormat|ConfigurationName|o)(?:\s|$))\S+)\s+)*)|(?:cmd(?:\.exe)?"?(?:\s+/[^ck\s]\S*)*\s+/[ck]|npx(?:\.cmd)?"?(?:\s+-\S+)*|env(?:\s+-\S+|\s+\w+=\S*)*)\s+))?(?:"(?:[^"]*[\\/])?|(?:[^"''\s]*[\\/])?)(rtk|lean-ctx|tokf)((-[\w.-]+)?\.(sh|ps1|js|cmd)|\.exe)?([\s"'']|$)'
 
 $script:pass  = 0
 $script:fail  = 0
@@ -99,23 +88,6 @@ function Test-McpServerViaNpx([string]$ConfigPath, [string]$Name) {
     return $true
 }
 
-# Dropped MCP servers still registered in project (local) scope of ~/.claude.json,
-# as "name (project <path>)".
-function Get-ProjectDroppedMcp([string]$ConfigPath) {
-    if (-not (Test-Path $ConfigPath)) { return @() }
-    try { $cfg = Get-Content $ConfigPath -Raw | ConvertFrom-Json } catch { return @() }
-    if (-not ($cfg.PSObject.Properties.Name -contains 'projects') -or $null -eq $cfg.projects) { return @() }
-    $found = @()
-    foreach ($proj in $cfg.projects.PSObject.Properties) {
-        $p = $proj.Value
-        if ($null -eq $p -or -not ($p.PSObject.Properties.Name -contains 'mcpServers') -or $null -eq $p.mcpServers) { continue }
-        foreach ($n in $p.mcpServers.PSObject.Properties.Name) {
-            if ($DROPPED_MCP_SERVERS -contains $n) { $found += "$n (project $($proj.Name))" }
-        }
-    }
-    return $found
-}
-
 # True if settings.json enables a plugin named <Name>@<marketplace>.
 function Test-PluginEnabled([string]$Name) {
     $path = Join-Path $CLAUDE_DIR "settings.json"
@@ -125,7 +97,6 @@ function Test-PluginEnabled([string]$Name) {
     return [bool]@($s.enabledPlugins.PSObject.Properties | Where-Object { $_.Name -like "$Name@*" -and $_.Value -eq $true }).Count
 }
 
-# Hook commands in settings.json that still run a dropped tool.
 # Node parses package.json strictly; PS 7's ConvertFrom-Json also accepts
 # comments and trailing commas, so on PS 7 check with System.Text.Json too.
 function Test-StrictJson([string]$Text) {
@@ -152,12 +123,6 @@ function Get-HookCommands([string]$SettingsPath) {
         }
     }
     return $found
-}
-
-# Hook commands in settings.json that still run a dropped tool.
-function Get-DroppedHookCommands([string]$SettingsPath) {
-    return @(Get-HookCommands $SettingsPath | Where-Object { $_.Command -match $DROPPED_HOOK_PATTERN } |
-        ForEach-Object { "$($_.Event): $($_.Command)" })
 }
 
 $_verifyLabel = if ($ClaudeDesktop) { "Token Stack Verification -- Claude Desktop" } else { "Token Stack Verification -- Claude Code" }
@@ -329,32 +294,6 @@ if ($sgVer) {
 } else {
     Show-Result "  binary" "FAIL" "ast-grep not found" `
         "Re-run: .\install-token-stack-claude.ps1 -SkipClone  (or: npm install -g @ast-grep/cli)"
-}
-
-Write-Host ""
-
-# ============================================================================
-# CHECK 5 -- Dropped tools are no longer wired in
-# ============================================================================
-Write-Host "  Dropped tools (RTK, tokf, LeanCTX, codebase-memory, Repomix MCP, caveman-shrink)" -ForegroundColor Cyan
-$leftMcp = @($DROPPED_MCP_SERVERS | Where-Object { $mcpNames -contains $_ })
-if (-not $ClaudeDesktop) { $leftMcp += @(Get-ProjectDroppedMcp $USER_CONFIG) }
-if ($leftMcp.Count -eq 0) {
-    Show-Result "  MCP" "PASS" "none registered"
-} else {
-    Show-Result "  MCP" "FAIL" "still registered: $($leftMcp -join ', ')" `
-        "Re-run: .\install-token-stack-claude.ps1 -SkipClone  (it removes them)"
-}
-if ($ClaudeDesktop) {
-    Show-Result "  hooks" "SKIP" "no hook system in Claude Desktop"
-} else {
-    $leftHooks = @(Get-DroppedHookCommands (Join-Path $CLAUDE_DIR "settings.json"))
-    if ($leftHooks.Count -eq 0) {
-        Show-Result "  hooks" "PASS" "no RTK / LeanCTX / tokf hooks in settings.json"
-    } else {
-        Show-Result "  hooks" "FAIL" "$($leftHooks.Count) hook(s) still run a dropped tool, e.g. $($leftHooks[0])" `
-            "Re-run the installer, or remove them: rtk init -g --uninstall / lean-ctx uninstall / tokf hook uninstall --global"
-    }
 }
 
 Write-Host ""

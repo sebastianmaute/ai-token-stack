@@ -46,17 +46,13 @@ The script is **idempotent** — re-running is safe. Steps that already complete
 [3]  PowerShell execution policy       RemoteSigned for CurrentUser if Restricted
 [4]  Back up config                    settings.json + ~/.claude.json (or Desktop config)
                                        -> *.pre-tokenstack-backup, first run only
-[5]  Unwire dropped tools              rtk / lean-ctx / tokf hook uninstallers if present
-                                       (non-interactive), then removes any hook still running
-                                       them, and the repomix, caveman-shrink, lean-ctx and
-                                       codebase-memory MCP entries (user and project scope)
-[6]  Clone / pull caveman              skipped with -SkipClone
-[7]  Install Caveman                   upstream node installer (plugin + hooks), PowerShell
+[5]  Clone / pull caveman              skipped with -SkipClone
+[6]  Install Caveman                   upstream node installer (plugin + hooks), PowerShell
                                        fallback if Node can't spawn
-[8]  Install SigMap                    prebuilt binary to ~/.local/bin, registered as MCP
-[9]  Install Context-Mode              Claude Code plugin (MCP + hooks); Desktop or failed
+[7]  Install SigMap                    prebuilt binary to ~/.local/bin, registered as MCP
+[8]  Install Context-Mode              Claude Code plugin (MCP + hooks); Desktop or failed
                                        plugin install: npm MCP server only
-[10] Install ast-grep                  npm @ast-grep/cli (prebuilt; commands sg, ast-grep)
+[9]  Install ast-grep                  npm @ast-grep/cli (prebuilt; commands sg, ast-grep)
 ```
 
 ---
@@ -87,11 +83,7 @@ It prints `[PASS]` / `[SKIP]` / `[FAIL]` per component, with a fix for each fail
   ast-grep
     binary [PASS] ast-grep 0.x.x
 
-  Dropped tools (RTK, tokf, LeanCTX, codebase-memory, Repomix MCP, caveman-shrink)
-    MCP    [PASS] none registered
-    hooks  [PASS] no RTK / LeanCTX / tokf hooks in settings.json
-
-  Results: 10 passed  0 skipped  0 failed
+  Results: 7 passed  0 skipped  0 failed
 ```
 
 If Context-Mode runs only as an MCP server (no plugin), the verifier reports the missing hooks as `[FAIL]`, because shell output is then not sandboxed automatically.
@@ -163,5 +155,3 @@ Then restart Claude Code.
 **Installer stops at "Node.js ... is too old" / verifier `node [FAIL]`**
 The stack needs Node.js 22.5 or later (an LTS release). Install it from nodejs.org, open a new terminal, and re-run with `-SkipClone`.
 
-**"Dropped tools" check fails**
-A hook or MCP entry from an older install is still present. Re-run the installer (step 5 removes it), or run the tool's own uninstaller: `rtk init -g --uninstall`, `lean-ctx uninstall`, `tokf hook uninstall --global`, `claude mcp remove <name>`.
