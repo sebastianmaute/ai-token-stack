@@ -1,0 +1,136 @@
+name: Claude API Code Review
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'Analysis task'
+        required: true
+        default: code_review
+        type: choice
+        options: [code_review, user_story, generic]
+      input_path:
+        description: 'File or directory to analyze'
+        default: '.'
+      fail_on_critical:
+        description: 'Fail if critical issues found'
+        default: 'true'
+        type: boolean
+
+jobs:
+  claude-analysis:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.14'   # the version the test suite runs on
+
+      - name: Install dependencies
+        run: pip install -r pipeline-ai-optimizer/requirements.txt
+
+      - name: Install ast-grep (optional, changed-function extraction for non-Python files)
+        run: npm install -g @ast-grep/cli || echo "ast-grep install failed -- falling back to hunk windows"
+
+      - name: Install repomix (optional, improves compression)
+        run: npm install -g repomix 2>/dev/null && echo "REPOMIX_AVAILABLE=1" >> $GITHUB_ENV || echo "REPOMIX_AVAILABLE=0" >> $GITHUB_ENV
+
+      - name: Generate diff
+        if: github.event_name == 'pull_request'
+        run: git diff ${{ github.event.pull_request.base.sha }} ${{ github.sha }} > /tmp/pipeline.diff
+
+      - name: Run Claude analysis
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          REPOMIX_AVAILABLE: ${{ env.REPOMIX_AVAILABLE }}
+          RTK_AVAILABLE: '0'
+          EFFORT_LEVEL: high
+          # Inputs go through env, never straight into the script (no shell injection).
+          TASK: ${{ inputs.task || 'code_review' }}
+          INPUT: ${{ inputs.input_path || '.' }}
+          # PRs always gate; a manual run can turn the gate off.
+          FAIL_ON_CRITICAL: ${{ github.event_name != 'workflow_dispatch' || inputs.fail_on_critical }}
+        run: |
+          DIFF_ARG=""
+          FAIL_ARG=""
+
+          if [ -f /tmp/pipeline.diff ]; then
+            DIFF_ARG="--diff /tmp/pipeline.diff"
+          fi
+
+          if [ "$FAIL_ON_CRITICAL" = "true" ]; then
+            FAIL_ARG="--fail-on-critical"
+          fi
+
+          python pipeline-ai-optimizer/pipeline_ai_optimizer.py \
+            --task   "$TASK" \
+            --input  "$INPUT" \
+            $DIFF_ARG \
+            --output /tmp/claude_result.json \
+            --ci     github \
+            $FAIL_ARG
+
+      - name: Post PR comment
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const fs = require('fs');
+            let body = '## Claude Code Review\n\n';
+            try {
+              const result = JSON.parse(fs.readFileSync('/tmp/claude_result.json', 'utf8'));
+              const approved = result.approved;
+              const icon = approved === true ? '✅' : approved === false ? '❌' : 'ℹ️';
+              body += `${icon} **${approved === true ? 'APPROVED' : approved === false ? 'CHANGES REQUESTED' : 'REVIEWED'}**\n\n`;
+              if (result.error) body += `⚠️ **Error:** ${result.error}\n\n`;
+              body += `**Summary:** ${result.summary || result.raw?.substring(0, 500) || 'No summary'}\n\n`;
+              const issues = result.issues || [];
+              const critical = issues.filter(i => i.severity === 'critical');
+              const major = issues.filter(i => i.severity === 'major');
+              if (issues.length > 0) {
+                body += `**Issues:** ${issues.length} total (${critical.length} critical, ${major.length} major)\n\n`;
+                for (const issue of issues.slice(0, 10)) {
+                  const sev = issue.severity === 'critical' ? '🔴' : issue.severity === 'major' ? '🟡' : '🔵';
+                  body += `${sev} \`${issue.file || ''}:${issue.line || ''}\` — ${issue.problem || ''}\n`;
+                  if (issue.fix) body += `   > Fix: ${issue.fix}\n`;
+                }
+              }
+              if (result.stats) {
+                const s = result.stats;
+                const usage = s.usage && s.usage.input_tokens !== undefined
+                  ? ` | API: ${s.usage.input_tokens} in / ${s.usage.output_tokens} out` : '';
+                const saved = s.tokens_saved_est ?? 0;
+                const savedText = saved >= 0 ? `~${saved} tokens saved` : `~${-saved} tokens more`;
+                const cut = s.truncated_chars ? ` | ${s.truncated_chars} chars cut by size cap` : '';
+                body += `\n---\n_Context: ${savedText} (${s.savings_pct || 0}% vs ${s.baseline || 'input'}) | Method: ${s.method}${cut}${usage}_`;
+              }
+            } catch (e) {
+              body += '_Analysis result unavailable._';
+            }
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body
+            });
+
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: claude-analysis-result
+          path: /tmp/claude_result.json
+          if-no-files-found: ignore

@@ -1,0 +1,14 @@
+[
+  {
+    "name": "explain-module",
+    "prompt": "Explain what pipeline-ai-optimizer/pipeline_ai_optimizer.py does and how build_context chooses what to send. Do not edit any files."
+  },
+  {
+    "name": "find-callers",
+    "prompt": "List every function in pipeline-ai-optimizer/pipeline_ai_optimizer.py that calls _parse_diff_hunks, with line numbers. Do not edit any files."
+  },
+  {
+    "name": "run-tests",
+    "prompt": "Run the pytest suite in pipeline-ai-optimizer (use .venv/Scripts/python -m pytest) and report how many tests pass. Do not edit any files."
+  }
+]

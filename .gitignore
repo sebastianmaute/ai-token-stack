@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Created at install time / by local runs
+caveman/
+*.pre-tokenstack-backup
+claude_result.json
+*.diff
+
+# Secrets and local settings: never commit
+.env
+.env.*
+.envrc
+.claude/settings.local.json
+*.pem
+*.key
