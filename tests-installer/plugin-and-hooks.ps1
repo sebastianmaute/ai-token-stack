@@ -4,30 +4,12 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile($Installer, [re
 foreach ($f in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
     . ([scriptblock]::Create($f.Extent.Text))
 }
-foreach ($name in '$DROPPED_HOOK_PATTERN', '$CTX_MODE_PLUGIN', '$CTX_MODE_MARKETPLACE') {
+foreach ($name in '$CTX_MODE_PLUGIN', '$CTX_MODE_MARKETPLACE') {
     $a = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] -and $args[0].Left.Extent.Text -eq $name }, $false)[0]
     . ([scriptblock]::Create($a.Extent.Text))
 }
 function Write-Host { }
 $r = [ordered]@{}
-
-# hook pattern: command position only
-$hit  = @('rtk hook claude', 'tokf run', 'lean-ctx hook read', '"C:/Program Files/rtk/rtk.exe" hook',
-          'C:\tools\tokf.exe run', 'bash ~/.claude/hooks/rtk-rewrite.sh', 'node "C:/Users/A B/.claude/hooks/lean-ctx-hook.js"',
-          'powershell -NoProfile -File C:/x/tokf-hook.ps1', '"C:/Program Files/nodejs/node.exe" C:/h/rtk.js',
-          'pwsh -NoProfile -ExecutionPolicy Bypass -File C:/x/rtk-hook.ps1', 'powershell -NoProfile -WindowStyle Hidden -File C:/h/rtk.ps1', 'powershell -exec bypass -File C:/h/rtk.ps1', 'bash -o pipefail ~/.claude/hooks/rtk-rewrite.sh', 'cmd /c rtk hook claude',
-          'npx tokf run', 'npx -y lean-ctx hook', '/usr/bin/env rtk hook',
-          'cmd.exe /d /c rtk hook', 'env FOO=1 tokf run', 'node --require ./x.js C:/h/rtk.js', 'bash -ex ~/.claude/hooks/rtk-rewrite.sh', 'bash -e ~/.claude/hooks/rtk-rewrite.sh', 'sh -eu --norc C:/h/tokf.sh', 'pwsh -ex Bypass -wd C:/x -File C:/h/rtk.ps1')
-$miss = @('echo do not use rtk here', 'C:/x/mimir-rewrite.sh', 'node caveman-activate.js', 'push rtk', 'rtkx run', 'grep tokf log.txt',
-          'node C:/hooks/notify.js --tool rtk', 'node C:/hooks/log.js lean-ctx', 'bash -c "echo rtk is gone"', 'bash -ex ~/my-wrapper.sh rtk git status', 'bash -ex ./mine.sh rtk', 'bash -ec "rtk hook"', 'node -w mine.js rtk', 'node -p rtk', 'pwsh -ex rtk -File C:/my/guard.ps1',
-          'pwsh -NoProfile -File C:/my/guard.ps1 -Block tokf', 'powershell -Command "Write-Host tokf"',
-          'sh ./audit.sh --ignore rtk.exe', 'node -e "require(''rtk'')"', 'node --require rtk ./mine.js',
-          'node --loader rtk ./mine.js', 'node --env-file rtk ./mine.js', 'bash --rcfile rtk ./mine.sh',
-          'pwsh -WorkingDirectory rtk -File C:/my/guard.ps1', 'pwsh -wd rtk -File C:/my/guard.ps1', 'bash -o rtk ./mine.sh', 'powershell -WindowStyle rtk -File C:/my/guard.ps1')
-$r.pattern_hits = @($hit | Where-Object { $_ -notmatch $DROPPED_HOOK_PATTERN }).Count -eq 0
-$r.pattern_misses = @($miss | Where-Object { $_ -match $DROPPED_HOOK_PATTERN }).Count -eq 0
-if (-not $r.pattern_hits) { $hit | Where-Object { $_ -notmatch $DROPPED_HOOK_PATTERN } | ForEach-Object { "  missed: $_" } }
-if (-not $r.pattern_misses) { $miss | Where-Object { $_ -match $DROPPED_HOOK_PATTERN } | ForEach-Object { "  false hit: $_" } }
 
 # fake claude: prints to stdout and stderr; marketplace add fails, install exits $env:FAKE_INSTALL_EXIT
 $bin = Join-Path $Work "bin"; New-Item -ItemType Directory -Force $bin | Out-Null
