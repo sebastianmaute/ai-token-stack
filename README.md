@@ -1,8 +1,10 @@
 # AI Token Stack
 
-Token optimization stack for **Claude Code**: one tool per token source, so no two tools compete for the same output or the same file reads.
+A Windows installer for tools that reduce token use in **Claude Code**. Each tool covers a different source of tokens, so they don't get in each other's way.
 
-| Tool | Job | What it compresses | Savings | Requires |
+Fewer tokens mean lower cost, and longer sessions before Claude Code has to compact the conversation.
+
+| Tool | Job | What it compresses | Savings (claimed by each project) | Requires |
 |------|-----|--------------------|---------|---------|
 | **Context-Mode** | Shell / tool output | Sandboxes tool calls, keeps summaries, session persistence | ~98% on tool output | Node.js 22.5+ |
 | **SigMap** | Code navigation | Ranks files by relevance (TF-IDF), serves signatures instead of whole files | ~97% on codebase queries | None (binary) |
@@ -10,26 +12,84 @@ Token optimization stack for **Claude Code**: one tool per token source, so no t
 | **ast-grep** | Structural search | AST-pattern queries instead of reading whole files | 60-85% on search context | None (npm binary) |
 | **AI Engineering Coach** | Advice | Detects token-waste patterns, recommends fixes | advisory | VS Code extension |
 
-Nothing in the stack needs Rust or the MSVC compiler, so it installs completely on locked-down corporate machines.
+Nothing in the stack needs Rust or the MSVC compiler. AI Engineering Coach is optional, and you install it yourself.
+
+## Get Started
+
+You need:
+
+- **Windows 10 1803+ or Windows 11**
+- **[Git for Windows](https://git-scm.com/download/win)**, to clone the Caveman repo
+- **[Node.js >= 22.5](https://nodejs.org)**, an LTS release
+- **Internet access**, for npm and the SigMap binary download
+
+In PowerShell:
+
+```powershell
+git clone https://github.com/sebastianmaute/ai-token-stack.git
+cd ai-token-stack
+.\install-token-stack-claude.ps1
+```
+
+Quit Claude Code completely and start it again. Then check the installation:
+
+```powershell
+.\verify-token-stack-claude.ps1
+```
+
+The installer backs up your Claude Code settings before its first change. The **[setup guide](README-claude.md)** explains every step, the options and how to use it with Claude Desktop.
 
 ---
 
-## Why This Matters
+## Expected Token Savings
 
-Token reduction does not improve AI reasoning directly — but it has significant indirect benefits:
+Token sources in a typical coding session and the tool that covers each:
 
-| Benefit | Explanation |
-|---------|-------------|
-| **Extends effective context window** | Fewer tokens consumed per operation = more room for actual work before hitting limits. A 200K context window effectively behaves larger. |
-| **Longer sessions without compaction** | AI tools compact context when the window fills. Less token waste = compaction happens later = the AI retains more conversation and file history. |
-| **Better output quality** | Less context wasted on verbose shell output or boilerplate prose = more budget for actual code, files, and reasoning. |
-| **Lower cost** | Direct reduction in API token consumption — meaningful at scale or on paid plans. |
-| **Faster responses** | Fewer output tokens from Caveman = the AI generates less text = responses arrive faster. |
+| Token source | ~% of session | Tool | Reduction |
+|--------------|---------------|------|-----------|
+| AI responses | ~35% | Caveman | 65-75% |
+| File reads / codebase context | ~35% | SigMap + ast-grep | 60-97% |
+| Shell / tool output | ~15% | Context-Mode | up to ~98% |
+| Your messages | ~15% | none | — |
 
-Think of it as **noise reduction** — same signal, less waste. The AI spends its context budget on what matters instead of on `git status` boilerplate and filler prose.
+The per-tool figures are the upstream projects' own claims. Real savings depend on the session: prose-heavy work (reviews, explanations) gains most from Caveman, test- and log-heavy work from Context-Mode. To measure instead of estimate, use `/context-mode:ctx-stats` in a session, or run the benchmark below.
+
+### Measuring it: `benchmark/benchmark_stack.py`
+
+Runs the same tasks through `claude -p` twice. Both runs load a copy of your own user settings and MCP servers (so permissions, env, model and unrelated plugins are identical); the **baseline** copy has the stack removed: the Context-Mode and Caveman plugins, hooks and statusline, and the `sigmap` / `context-mode` MCP servers. `--strict-mcp-config` most likely hides plugin MCP servers, so the stack copy adds the MCP servers of the enabled stack plugins (read from `~/.claude/plugins`), under the names Claude Code gives plugin servers. Before trusting `--run` numbers, start one interactive session with the stack flags from the dry run (`--config-dir` keeps the files) and check with `/mcp` that Context-Mode's tools load exactly once. It reports the tokens and cost Claude Code bills for each. ast-grep is a CLI on PATH and can't be switched off this way.
+
+```bash
+python benchmark/benchmark_stack.py --tasks benchmark/tasks.example.json            # dry run: prints the commands
+python benchmark/benchmark_stack.py --tasks benchmark/tasks.example.json --config-dir bench-cfg   # keep the config copies so the printed commands can be pasted (they hold your settings)
+python benchmark/benchmark_stack.py --tasks my_tasks.json --repeat 3 --run --out results.json
+```
+
+Real runs are billed, so nothing runs without `--run`. Tasks are a JSON list of `{name, prompt, cwd?}`; run them in a disposable checkout, because the agent may edit files. Agent runs vary, so use `--repeat 3` or more before trusting a difference. Tests: `python -m pytest benchmark`.
 
 ---
 
+## CI/CD Pipeline Integration
+
+The tools above are designed for **Claude Code** sessions. The pipeline optimizer is separate: it optionally uses Repomix and RTK when they are present on a CI agent. When invoking the Claude API directly from a CI/CD pipeline (Jenkins, GitHub Actions), use the **Pipeline AI Optimizer** — a standalone wrapper that applies the subset of techniques available without Claude Code.
+
+| Technique | Tool | Saving |
+|---|---|---|
+| Caveman compression rules in system prompt | Built-in (syncs from `caveman/skills/caveman/SKILL.md` if present) | ~65-75% output tokens |
+| Semantic function extraction from diffs | Python `ast` (exact) or ast-grep — sends only changed functions, and only the removed lines of the diff for those files | 85-98% fewer input tokens |
+| Repo context packing | Repomix `--compress` — fallback when no diff is provided | ~70% on repo context |
+| Diff filtering | RTK — on agents where RTK is pre-installed, when no changed function could be extracted | ~60-80% on diff |
+| Accurate token budgeting | API `count_tokens` endpoint — replaces chars/4 approximation | Correctness |
+| Multi-model routing | `--model auto` — haiku/sonnet/opus by context size | Up to 15× cost reduction |
+| Thinking depth | `claude-opus-5-5` + `effort: high` + adaptive thinking | Depends on the task |
+
+The GitHub Actions workflow installs `repomix` and ast-grep (`@ast-grep/cli`) at runtime; `rtk` is used when the agent has it. No pre-configured agent image is needed. Every tool degrades gracefully: if an install fails, the pipeline continues with the next fallback in the chain.
+
+Supports tasks: `code_review`, `user_story`, `generic`.  
+Compatible with GitHub Actions (`pipeline-ai-optimizer/.github/workflows/claude-review.yml`) and Jenkins (`--ci jenkins`; no `Jenkinsfile` ships yet).
+
+**→ [pipeline-ai-optimizer/README.md](pipeline-ai-optimizer/README.md)**
+
+---
 
 ## How Each Tool Works
 
@@ -79,71 +139,9 @@ Unlike the other tools, Coach does not compress anything — it tells you *where
 
 ---
 
-## Expected Token Savings
+## Support
 
-Token sources in a typical coding session and the tool that covers each:
-
-| Token source | ~% of session | Tool | Reduction |
-|--------------|---------------|------|-----------|
-| AI responses | ~35% | Caveman | 65-75% |
-| File reads / codebase context | ~35% | SigMap + ast-grep | 60-97% |
-| Shell / tool output | ~15% | Context-Mode | up to ~98% |
-| Your messages | ~15% | none | — |
-
-The per-tool figures are the upstream projects' own claims. Real savings depend on the session: prose-heavy work (reviews, explanations) gains most from Caveman, test- and log-heavy work from Context-Mode. To measure instead of estimate, use `/context-mode:ctx-stats` in a session, or run the benchmark below.
-
-### Measuring it: `benchmark/benchmark_stack.py`
-
-Runs the same tasks through `claude -p` twice. Both runs load a copy of your own user settings and MCP servers (so permissions, env, model and unrelated plugins are identical); the **baseline** copy has the stack removed: the Context-Mode and Caveman plugins, hooks and statusline, and the `sigmap` / `context-mode` MCP servers. `--strict-mcp-config` most likely hides plugin MCP servers, so the stack copy adds the MCP servers of the enabled stack plugins (read from `~/.claude/plugins`), under the names Claude Code gives plugin servers. Before trusting `--run` numbers, start one interactive session with the stack flags from the dry run (`--config-dir` keeps the files) and check with `/mcp` that Context-Mode's tools load exactly once. It reports the tokens and cost Claude Code bills for each. ast-grep is a CLI on PATH and can't be switched off this way.
-
-```bash
-python benchmark/benchmark_stack.py --tasks benchmark/tasks.example.json            # dry run: prints the commands
-python benchmark/benchmark_stack.py --tasks benchmark/tasks.example.json --config-dir bench-cfg   # keep the config copies so the printed commands can be pasted (they hold your settings)
-python benchmark/benchmark_stack.py --tasks my_tasks.json --repeat 3 --run --out results.json
-```
-
-Real runs are billed, so nothing runs without `--run`. Tasks are a JSON list of `{name, prompt, cwd?}`; run them in a disposable checkout, because the agent may edit files. Agent runs vary, so use `--repeat 3` or more before trusting a difference. Tests: `python -m pytest benchmark`.
-
----
-
-## CI/CD Pipeline Integration
-
-The tools above are designed for **Claude Code** sessions. The pipeline optimizer is separate: it optionally uses Repomix and RTK when they are present on a CI agent. When invoking the Claude API directly from a CI/CD pipeline (Jenkins, GitHub Actions), use the **Pipeline AI Optimizer** — a standalone wrapper that applies the subset of techniques available without Claude Code.
-
-| Technique | Tool | Saving |
-|---|---|---|
-| Caveman compression rules in system prompt | Built-in (syncs from `caveman/skills/caveman/SKILL.md` if present) | ~65-75% output tokens |
-| Semantic function extraction from diffs | Python `ast` (exact) or ast-grep — sends only changed functions, and only the removed lines of the diff for those files | 85-98% fewer input tokens |
-| Repo context packing | Repomix `--compress` — fallback when no diff is provided | ~70% on repo context |
-| Diff filtering | RTK — on agents where RTK is pre-installed, when no changed function could be extracted | ~60-80% on diff |
-| Accurate token budgeting | API `count_tokens` endpoint — replaces chars/4 approximation | Correctness |
-| Multi-model routing | `--model auto` — haiku/sonnet/opus by context size | Up to 15× cost reduction |
-| Optimised thinking depth | `claude-opus-5-5` + `effort: high` + adaptive thinking | Optimal quality/cost ratio |
-
-The GitHub Actions workflow installs `repomix` and ast-grep (`@ast-grep/cli`) at runtime; `rtk` is used when the agent has it. No pre-configured agent image is needed. Every tool degrades gracefully: if an install fails, the pipeline continues with the next fallback in the chain.
-
-Supports tasks: `code_review`, `user_story`, `generic`.  
-Compatible with GitHub Actions (`pipeline-ai-optimizer/.github/workflows/claude-review.yml`) and Jenkins (`--ci jenkins`; no `Jenkinsfile` ships yet).
-
-**→ [pipeline-ai-optimizer/README.md](pipeline-ai-optimizer/README.md)**
-
----
-## Prerequisites
-
-Install these before running the setup script:
-
-- **Windows 10 1803+ or Windows 11**
-- **[Git for Windows](https://git-scm.com/download/win)** — to clone the Caveman repo
-- **[Node.js >= 22.5](https://nodejs.org)** — an LTS release, for every tool in the stack
-- **Internet access** — for npm and the SigMap binary download
-
----
-
-## Get Started
-
-- **[Claude Code setup guide](README-claude.md)** — for Claude Code CLI / desktop app (and Claude Desktop via `-ClaudeDesktop`)
-
----
+If the stack saves you tokens, you can support it through [GitHub Sponsors](https://github.com/sponsors/sebastianmaute) or [Ko-fi](https://ko-fi.com/sebastianmaute).
 
 ## License
 
